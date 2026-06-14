@@ -1,0 +1,1 @@
+- [Playwright Nix libs](playwright-nix-libs.md) — Chromium needs X11/mesa libs injected via LD_LIBRARY_PATH at module load in runner.ts
