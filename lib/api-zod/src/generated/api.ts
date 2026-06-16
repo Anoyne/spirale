@@ -37,6 +37,7 @@ export const ListRunsResponseItem = zod.object({
   "failedSteps": zod.number().nullish(),
   "durationMs": zod.number().nullish(),
   "errorMessage": zod.string().nullish(),
+  "logs": zod.array(zod.string()).nullish(),
   "createdAt": zod.coerce.date(),
   "completedAt": zod.coerce.date().nullish()
 })
@@ -69,6 +70,7 @@ export const GetRunResponse = zod.object({
   "failedSteps": zod.number().nullish(),
   "durationMs": zod.number().nullish(),
   "errorMessage": zod.string().nullish(),
+  "logs": zod.array(zod.string()).nullish(),
   "createdAt": zod.coerce.date(),
   "completedAt": zod.coerce.date().nullish()
 })
@@ -143,6 +145,7 @@ export const GetStatsResponse = zod.object({
   "failedSteps": zod.number().nullish(),
   "durationMs": zod.number().nullish(),
   "errorMessage": zod.string().nullish(),
+  "logs": zod.array(zod.string()).nullish(),
   "createdAt": zod.coerce.date(),
   "completedAt": zod.coerce.date().nullish()
 }))

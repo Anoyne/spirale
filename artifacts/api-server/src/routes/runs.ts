@@ -129,11 +129,17 @@ router.get("/runs/:id/stream", async (req, res): Promise<void> => {
   // Send a heartbeat immediately
   res.write(`: connected\n\n`);
 
-  // If run is already done, send existing data then close
+  // If run is already done, replay stored data then close
   const [run] = await db.select().from(runsTable).where(eq(runsTable.id, id));
   if (run && (run.status === "passed" || run.status === "failed")) {
     const steps = await db.select().from(stepsTable).where(eq(stepsTable.runId, id)).orderBy(stepsTable.stepIndex);
     const screenshots = await db.select().from(screenshotsTable).where(eq(screenshotsTable.runId, id)).orderBy(screenshotsTable.capturedAt);
+    // Replay logs first so the terminal shows the full execution history
+    if (Array.isArray(run.logs)) {
+      for (const message of run.logs) {
+        res.write(`data: ${JSON.stringify({ type: "log", message })}\n\n`);
+      }
+    }
     for (const step of steps) {
       res.write(`data: ${JSON.stringify({ type: "step", step })}\n\n`);
     }

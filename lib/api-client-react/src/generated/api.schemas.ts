@@ -34,6 +34,7 @@ export interface TestRun {
   durationMs?: number | null;
   /** @nullable */
   errorMessage?: string | null;
+  logs?: string[] | null;
   createdAt: string;
   /** @nullable */
   completedAt?: string | null;

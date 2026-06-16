@@ -227,10 +227,23 @@ const SCREENSHOT_ACTIONS = new Set(["navigate", "click", "fill", "select_option"
 
 export async function executeRun(runId: number): Promise<void> {
   const runStart = Date.now();
+  const logBuffer: string[] = [];
+
+  // Helper: broadcast a log message AND buffer it for DB persistence
+  function emitLog(message: string) {
+    logBuffer.push(message);
+    broadcast(runId, { type: "log", message });
+  }
+
+  async function saveLogs() {
+    try {
+      await db.update(runsTable).set({ logs: logBuffer }).where(eq(runsTable.id, runId));
+    } catch { /* non-fatal */ }
+  }
 
   // Mark run as running
   await db.update(runsTable).set({ status: "running" }).where(eq(runsTable.id, runId));
-  broadcast(runId, { type: "log", message: "Generating test steps with Gemini 2.5 Flash..." });
+  emitLog("Generating test steps with Gemini 2.5 Flash...");
 
   const [run] = await db.select().from(runsTable).where(eq(runsTable.id, runId));
   if (!run) {
@@ -244,12 +257,13 @@ export async function executeRun(runId: number): Promise<void> {
   } catch (err) {
     const msg = `Failed to generate steps: ${err instanceof Error ? err.message : String(err)}`;
     logger.error({ runId, err }, msg);
-    await db.update(runsTable).set({ status: "failed", errorMessage: msg, completedAt: new Date(), durationMs: Date.now() - runStart }).where(eq(runsTable.id, runId));
+    emitLog(`ERROR: ${msg}`);
+    await db.update(runsTable).set({ status: "failed", errorMessage: msg, completedAt: new Date(), durationMs: Date.now() - runStart, logs: logBuffer }).where(eq(runsTable.id, runId));
     broadcast(runId, { type: "error", message: msg });
     return;
   }
 
-  broadcast(runId, { type: "log", message: `Generated ${stepSpecs.length} steps. Launching Chromium...` });
+  emitLog(`Generated ${stepSpecs.length} steps. Launching Chromium...`);
 
   // Insert all steps as pending
   const insertedSteps = await db.insert(stepsTable).values(
@@ -270,11 +284,26 @@ export async function executeRun(runId: number): Promise<void> {
     broadcast(runId, { type: "step", step });
   }
 
-  // Launch browser
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-  });
+  // Launch browser — wrapped so a launch failure is reported properly
+  let browser: Awaited<ReturnType<typeof chromium.launch>>;
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+    });
+  } catch (err) {
+    const msg = `Failed to launch browser: ${err instanceof Error ? err.message : String(err)}`;
+    logger.error({ runId, err }, msg);
+    emitLog(`ERROR: ${msg}`);
+    await db.update(runsTable).set({ status: "failed", errorMessage: msg, completedAt: new Date(), durationMs: Date.now() - runStart, logs: logBuffer }).where(eq(runsTable.id, runId));
+    broadcast(runId, { type: "error", message: msg });
+    // Mark all pending steps as skipped
+    for (const step of insertedSteps) {
+      const [skipped] = await db.update(stepsTable).set({ status: "skipped" }).where(eq(stepsTable.id, step.id)).returning();
+      broadcast(runId, { type: "step", step: skipped });
+    }
+    return;
+  }
 
   const context = await browser.newContext({
     viewport: { width: 1280, height: 720 },
@@ -286,7 +315,7 @@ export async function executeRun(runId: number): Promise<void> {
   context.setDefaultNavigationTimeout(NAV_TIMEOUT);
 
   const page = await context.newPage();
-  broadcast(runId, { type: "log", message: "Browser ready. Starting execution..." });
+  emitLog("Browser ready. Starting execution...");
 
   // Periodic screenshot timer
   let screenshotCount = 0;
@@ -312,7 +341,7 @@ export async function executeRun(runId: number): Promise<void> {
     // Mark step running
     const [running] = await db.update(stepsTable).set({ status: "running" }).where(eq(stepsTable.id, dbStep.id)).returning();
     broadcast(runId, { type: "step", step: running });
-    broadcast(runId, { type: "log", message: `[${i + 1}/${insertedSteps.length}] ${spec.action.toUpperCase()}: ${spec.description}` });
+    emitLog(`[${i + 1}/${insertedSteps.length}] ${spec.action.toUpperCase()}: ${spec.description}`);
 
     try {
       await executeAction(page, spec);
@@ -343,7 +372,7 @@ export async function executeRun(runId: number): Promise<void> {
 
       const [failed] = await db.update(stepsTable).set({ status: "failed", durationMs: dur, errorMessage, completedAt: new Date() }).where(eq(stepsTable.id, dbStep.id)).returning();
       broadcast(runId, { type: "step", step: failed });
-      broadcast(runId, { type: "log", message: `FAILED: ${errorMessage}` });
+      emitLog(`FAILED: ${errorMessage}`);
       failedSteps++;
 
       // Failure screenshot
@@ -369,6 +398,7 @@ export async function executeRun(runId: number): Promise<void> {
 
   const durationMs = Date.now() - runStart;
   const finalStatus = stoppedEarly ? "failed" : "passed";
+  emitLog(`Test ${finalStatus.toUpperCase()} — ${passedSteps}/${insertedSteps.length} steps passed in ${(durationMs / 1000).toFixed(1)}s`);
 
   const [updatedRun] = await db.update(runsTable).set({
     status: finalStatus,
@@ -376,8 +406,8 @@ export async function executeRun(runId: number): Promise<void> {
     failedSteps,
     durationMs,
     completedAt: new Date(),
+    logs: logBuffer,
   }).where(eq(runsTable.id, runId)).returning();
 
   broadcast(runId, { type: "done", run: updatedRun });
-  broadcast(runId, { type: "log", message: `Test ${finalStatus.toUpperCase()} — ${passedSteps}/${insertedSteps.length} steps passed in ${(durationMs / 1000).toFixed(1)}s` });
 }
