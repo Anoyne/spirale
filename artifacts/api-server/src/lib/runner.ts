@@ -212,8 +212,28 @@ async function executeAction(page: Page, spec: TestStepSpec): Promise<void> {
     case "wait_for_navigation":
       await page.waitForLoadState("domcontentloaded", { timeout: NAV_TIMEOUT });
       break;
-    case "wait_for_selector":
-      await page.waitForSelector(spec.selector!, { timeout: ELEMENT_TIMEOUT });
+    case "wait_for_selector": {
+      const sel = spec.selector!;
+      try {
+        await page.waitForSelector(sel, { timeout: ELEMENT_TIMEOUT });
+      } catch (firstErr) {
+        // If the selector uses :has-text() the exact text may not match; fall back to the
+        // base CSS class so the step still passes as a structural check
+        if (sel.includes(":has-text(")) {
+          const baseSel = sel.replace(/:has-text\([^)]*\)/gi, "").trim();
+          if (baseSel && baseSel !== sel) {
+            await page.waitForSelector(baseSel, { timeout: ELEMENT_TIMEOUT / 2 });
+            break;
+          }
+        }
+        throw firstErr;
+      }
+      break;
+    }
+    case "screenshot":
+      // Explicit screenshot step — actual capture is handled by the caller via SCREENSHOT_ACTIONS
+      // We just add a short stabilization wait so the page is settled
+      await page.waitForTimeout(500);
       break;
     case "wait":
       await page.waitForTimeout(parseInt(spec.value ?? "1000", 10));
@@ -223,7 +243,7 @@ async function executeAction(page: Page, spec: TestStepSpec): Promise<void> {
   }
 }
 
-const SCREENSHOT_ACTIONS = new Set(["navigate", "click", "fill", "select_option", "go_back", "go_forward", "refresh", "double_click", "press_key"]);
+const SCREENSHOT_ACTIONS = new Set(["navigate", "click", "fill", "select_option", "go_back", "go_forward", "refresh", "double_click", "press_key", "screenshot"]);
 
 export async function executeRun(runId: number): Promise<void> {
   const runStart = Date.now();

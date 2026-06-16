@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
 import { rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -122,7 +123,18 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
   });
 }
 
-buildAll().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+async function installBrowsers() {
+  // Resolve playwright CLI from node_modules (avoids `npx` PATH issues in CI/production)
+  const playwrightDir = path.dirname(globalThis.require.resolve("playwright/package.json"));
+  const playwrightCli = path.join(playwrightDir, "cli.js");
+  console.log(`[install-browsers] Installing Playwright Chromium via ${playwrightCli}...`);
+  execFileSync(process.execPath, [playwrightCli, "install", "chromium"], { stdio: "inherit" });
+  console.log("[install-browsers] Done.");
+}
+
+buildAll()
+  .then(installBrowsers)
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

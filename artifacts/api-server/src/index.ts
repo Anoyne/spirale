@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync as fsExistsSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import app from "./app";
 import { logger } from "./lib/logger";
 
@@ -21,15 +23,22 @@ async function ensureChromium(): Promise<void> {
   try {
     const { chromium } = await import("playwright");
     const execPath = chromium.executablePath();
-    if (!fsExistsSync(execPath)) {
+    if (!existsSync(execPath)) {
       logger.info({ execPath }, "Playwright Chromium binary not found — installing...");
-      execFileSync("npx", ["playwright", "install", "chromium"], { stdio: "inherit" });
+      // Resolve playwright CLI via require (works without npx in PATH)
+      const requireFn = createRequire(import.meta.url);
+      const playwrightDir = path.dirname(requireFn.resolve("playwright/package.json"));
+      const playwrightCli = path.join(playwrightDir, "cli.js");
+      execFileSync(process.execPath, [playwrightCli, "install", "chromium"], {
+        stdio: "inherit",
+        timeout: 120_000,
+      });
       logger.info("Playwright Chromium installed successfully");
     } else {
       logger.info({ execPath }, "Playwright Chromium binary found");
     }
   } catch (err) {
-    logger.warn({ err }, "Could not verify/install Playwright Chromium — tests may fail");
+    logger.error({ err }, "Failed to install Playwright Chromium — browser tests will fail");
   }
 }
 

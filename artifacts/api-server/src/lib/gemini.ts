@@ -48,6 +48,7 @@ Available actions (use ONLY these exact action names):
 - refresh: reload page — { action: "refresh", description: "..." }
 - wait_for_navigation: wait for page load — { action: "wait_for_navigation", description: "..." }
 - wait_for_selector: wait for element to appear — { action: "wait_for_selector", selector: "...", description: "..." }
+- screenshot: capture the current page state — { action: "screenshot", description: "..." }
 - wait: wait N milliseconds — { action: "wait", value: "1000", description: "..." }
 `;
 
@@ -72,7 +73,7 @@ RULES:
 1. Return ONLY a valid JSON array of step objects — no markdown, no comments, no other text
 2. Always start with { "action": "navigate", "url": "${url}", "description": "Open the target site" }
 3. For selectors, prefer robust approaches:
-   - Text: "text=Login", "button:has-text('Submit')", ":text('Sign in')"
+   - Text: "button:has-text('Submit')", ":text('Sign in')"
    - Role: "[role=button]:has-text('Login')", "input[placeholder='Username']"
    - CSS: "#id", ".class", "input[name='email']"
    - Avoid fragile absolute CSS paths
@@ -81,6 +82,9 @@ RULES:
 6. Be thorough — cover every step in the instructions
 7. For complex instructions, generate all required intermediate steps
 8. Steps execute sequentially — if a step fails, the test stops
+9. When instructions say "take a screenshot", "capture", or "prendre une capture d'écran", use { "action": "screenshot", "description": "..." }
+10. For wait_for_selector, use STABLE CSS selectors only (e.g. ".feed-item", ".post-container") — do NOT use :has-text() inside wait_for_selector. For text-based assertions use assert_visible or assert_text instead
+11. After submitting a form or clicking a submit button, add a short wait: { "action": "wait", "value": "2000", "description": "Wait for submission to process" }
 
 Return the complete JSON array now:`;
 
